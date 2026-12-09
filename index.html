@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Polymarket Perps — регистрация билдера</title>
+<style>
+  body { font-family: -apple-system, system-ui, sans-serif; background: #111827; color: #e5e7eb; margin: 0; padding: 20px; }
+  h1 { font-size: 20px; margin: 0 0 6px; }
+  p, li { font-size: 15px; line-height: 1.45; }
+  .card { background: #1f2937; border-radius: 12px; padding: 16px; margin: 14px 0; }
+  button { width: 100%; padding: 14px; font-size: 16px; border: 0; border-radius: 10px; background: #2563eb; color: #fff; margin-top: 8px; }
+  button:disabled { background: #4b5563; }
+  input { width: 100%; box-sizing: border-box; padding: 12px; font-size: 16px; border-radius: 8px; border: 1px solid #4b5563; background: #111827; color: #fff; }
+  .ok { color: #34d399; } .bad { color: #f87171; } .muted { color: #9ca3af; font-size: 13px; }
+  pre { white-space: pre-wrap; word-break: break-all; font-size: 12px; background: #0b1220; padding: 10px; border-radius: 8px; }
+</style>
+</head>
+<body>
+<h1>Регистрация билдера Polymarket Perps</h1>
+<p class="muted">Страница только просит кошелёк подписать одну операцию <b>registerBuilder</b> (имя билдера) и отправляет её в API Polymarket Perps. Она не просит перевод денег, не видит ключи и ничего никуда больше не шлёт.</p>
+
+<div class="card">
+  <b>1. Кошелёк</b>
+  <p id="nowallet" class="bad" style="display:none">Кошелёк не найден. Откройте эту страницу во встроенном браузере кошелька (MetaMask → Браузер, Rabby, Trust Wallet и т.п.).</p>
+  <button id="connect">Подключить кошелёк</button>
+  <p id="addr" class="muted"></p>
+</div>
+
+<div class="card">
+  <b>2. Проверка аккаунта Perps</b>
+  <p id="acct" class="muted">Сначала подключите кошелёк.</p>
+</div>
+
+<div class="card">
+  <b>3. Имя билдера</b>
+  <input id="name" value="MetaScalp" maxlength="100">
+  <button id="sign" disabled>Подписать и зарегистрировать</button>
+  <p id="status" class="muted"></p>
+  <pre id="out" style="display:none"></pre>
+</div>
+
+<script>
+const API = 'https://api.perpetuals.polymarket.com';
+let account = null;
+
+// ---------- keccak256 (Keccak-f[1600], original padding 0x01) ----------
+const RC = [
+  [0x00000001,0x00000000],[0x00008082,0x00000000],[0x0000808a,0x80000000],[0x80008000,0x80000000],
+  [0x0000808b,0x00000000],[0x80000001,0x00000000],[0x80008081,0x80000000],[0x00008009,0x80000000],
+  [0x0000008a,0x00000000],[0x00000088,0x00000000],[0x80008009,0x00000000],[0x8000000a,0x00000000],
+  [0x8000808b,0x00000000],[0x0000008b,0x80000000],[0x00008089,0x80000000],[0x00008003,0x80000000],
+  [0x00008002,0x80000000],[0x00000080,0x80000000],[0x0000800a,0x00000000],[0x8000000a,0x80000000],
+  [0x80008081,0x80000000],[0x00008080,0x80000000],[0x80000001,0x00000000],[0x80008008,0x80000000]];
+const ROT = [0,1,62,28,27,36,44,6,55,20,3,10,43,25,39,41,45,15,21,8,18,2,61,56,14];
+function rotl(lo, hi, n) {
+  if (n === 0) return [lo, hi];
+  if (n >= 32) { [lo, hi] = [hi, lo]; n -= 32; }
+  if (n === 0) return [lo >>> 0, hi >>> 0];
+  return [((lo << n) | (hi >>> (32 - n))) >>> 0, ((hi << n) | (lo >>> (32 - n))) >>> 0];
+}
+function keccakF(s) { // s: Uint32Array(50), lane i = [s[2i] lo, s[2i+1] hi]
+  for (let r = 0; r < 24; r++) {
+    const C = new Uint32Array(10);
+    for (let x = 0; x < 5; x++) for (let y = 0; y < 5; y++) {
+      C[2*x] ^= s[2*(x+5*y)]; C[2*x+1] ^= s[2*(x+5*y)+1];
+    }
+    for (let x = 0; x < 5; x++) {
+      const [rl, rh] = rotl(C[2*((x+1)%5)], C[2*((x+1)%5)+1], 1);
+      const dl = C[2*((x+4)%5)] ^ rl, dh = C[2*((x+4)%5)+1] ^ rh;
+      for (let y = 0; y < 5; y++) { s[2*(x+5*y)] ^= dl; s[2*(x+5*y)+1] ^= dh; }
+    }
+    const B = new Uint32Array(50);
+    for (let x = 0; x < 5; x++) for (let y = 0; y < 5; y++) {
+      const i = x + 5*y, j = y + 5*((2*x + 3*y) % 5);
+      const [l, h] = rotl(s[2*i], s[2*i+1], ROT[i]);
+      B[2*j] = l; B[2*j+1] = h;
+    }
+    for (let x = 0; x < 5; x++) for (let y = 0; y < 5; y++) {
+      const i = x + 5*y, i1 = ((x+1)%5) + 5*y, i2 = ((x+2)%5) + 5*y;
+      s[2*i] = B[2*i] ^ (~B[2*i1] & B[2*i2]);
+      s[2*i+1] = B[2*i+1] ^ (~B[2*i1+1] & B[2*i2+1]);
+    }
+    s[0] ^= RC[r][0]; s[1] ^= RC[r][1];
+  }
+}
+function keccak256(bytes) {
+  const rate = 136, s = new Uint32Array(50);
+  const padLen = rate - (bytes.length % rate);
+  const m = new Uint8Array(bytes.length + padLen);
+  m.set(bytes); m[bytes.length] ^= 0x01; m[m.length - 1] ^= 0x80;
+  for (let off = 0; off < m.length; off += rate) {
+    for (let i = 0; i < rate / 4; i++) {
+      s[i] ^= m[off+4*i] | (m[off+4*i+1] << 8) | (m[off+4*i+2] << 16) | (m[off+4*i+3] << 24);
+    }
+    keccakF(s);
+  }
+  const out = new Uint8Array(32);
+  for (let i = 0; i < 8; i++) { const w = s[i]; out[4*i] = w & 255; out[4*i+1] = (w >>> 8) & 255; out[4*i+2] = (w >>> 16) & 255; out[4*i+3] = (w >>> 24) & 255; }
+  return out;
+}
+
+// ---------- MessagePack (only what this op needs: array, string, small int, bool) ----------
+function mpack(v) {
+  const out = [];
+  const push = (...b) => out.push(...b);
+  (function enc(x) {
+    if (Array.isArray(x)) {
+      if (x.length < 16) push(0x90 | x.length); else push(0xdc, x.length >> 8, x.length & 255);
+      x.forEach(enc);
+    } else if (typeof x === 'string') {
+      const b = new TextEncoder().encode(x);
+      if (b.length < 32) push(0xa0 | b.length);
+      else if (b.length < 256) push(0xd9, b.length);
+      else push(0xda, b.length >> 8, b.length & 255);
+      push(...b);
+    } else if (typeof x === 'boolean') {
+      push(x ? 0xc3 : 0xc2);
+    } else if (Number.isInteger(x) && x >= 0 && x < 128) {
+      push(x);
+    } else throw new Error('unsupported value');
+  })(v);
+  return new Uint8Array(out);
+}
+const hex = b => '0x' + Array.from(b, x => x.toString(16).padStart(2, '0')).join('');
+
+// self-test with the venue's golden vector (updateLeverage), refuse to sign if it fails
+const GOLD = '0x0013375ef27c8a1aa34f6db7e460f3c4fc751c4a03984ff1d628ce0f59bbc7fe';
+const selfTestOk = hex(keccak256(mpack(['updateLeverage', [6, 5, true]]))) === GOLD;
+
+const $ = id => document.getElementById(id);
+
+async function checkAccount() {
+  $('acct').className = 'muted'; $('acct').textContent = 'Проверяю…';
+  const p = await fetch(API + '/v1/info/portfolio?address=' + account).then(r => r.json()).catch(e => ({ error: String(e) }));
+  const b = await fetch(API + '/v1/info/builder?address=' + account).then(r => r.json()).catch(e => ({ error: String(e) }));
+  let t = '';
+  if (p.error === 'account not found') {
+    t = '❌ У этого кошелька нет аккаунта Perps. Зайдите этим кошельком на polymarket.com → Перпы и активируйте торговлю, затем обновите страницу.';
+    $('acct').className = 'bad'; $('sign').disabled = true;
+  } else if (p.error) {
+    t = 'Не удалось проверить аккаунт: ' + p.error; $('acct').className = 'bad'; $('sign').disabled = true;
+  } else {
+    t = '✅ Аккаунт Perps есть.';
+    $('acct').className = 'ok'; $('sign').disabled = !selfTestOk;
+  }
+  if (!b.error) t += `\nБилдер: registered=${b.registered}, enabled=${b.enabled}, имя=${b.name ?? '—'}, макс. ставка=${b.max_fee_rate}`;
+  $('acct').textContent = t; $('acct').style.whiteSpace = 'pre-line';
+  return b;
+}
+
+$('connect').onclick = async () => {
+  if (!window.ethereum) { $('nowallet').style.display = 'block'; return; }
+  try {
+    const accs = await window.ethereum.request({ method: 'eth_requestAccounts' });
+    account = accs[0];
+    $('addr').textContent = 'Адрес: ' + account;
+    await checkAccount();
+  } catch (e) { $('addr').textContent = 'Отказ: ' + (e.message || e); }
+};
+
+$('sign').onclick = async () => {
+  const name = $('name').value.trim();
+  if (!name) return;
+  if (!selfTestOk) { $('status').textContent = 'Самопроверка хеша не прошла, подпись отменена.'; return; }
+  $('sign').disabled = true; $('status').className = 'muted'; $('status').textContent = 'Подтвердите подпись в кошельке…';
+  try {
+    try { await window.ethereum.request({ method: 'wallet_switchEthereumChain', params: [{ chainId: '0x89' }] }); } catch (_) {}
+    const data = hex(keccak256(mpack(['registerBuilder', [name]])));
+    const salt = Math.floor(Math.random() * 2147483647);
+    const ts = Date.now();
+    const typed = {
+      types: {
+        EIP712Domain: [{ name: 'name', type: 'string' }, { name: 'version', type: 'string' }, { name: 'chainId', type: 'uint256' }],
+        Op: [{ name: 'data', type: 'bytes32' }, { name: 'salt', type: 'uint64' }, { name: 'ts', type: 'uint64' }]
+      },
+      primaryType: 'Op',
+      domain: { name: 'Polymarket', version: '1', chainId: 137 },
+      message: { data, salt, ts }
+    };
+    const sig = await window.ethereum.request({ method: 'eth_signTypedData_v4', params: [account, JSON.stringify(typed)] });
+    $('status').textContent = 'Отправляю…';
+    const body = { op: { type: 'registerBuilder', args: { name } }, sig, salt, ts };
+    const r = await fetch(API + '/v1/account/builder', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const txt = await r.text();
+    $('out').style.display = 'block'; $('out').textContent = 'HTTP ' + r.status + '\n' + txt;
+    const b = await checkAccount();
+    if (r.ok) { $('status').className = 'ok'; $('status').textContent = '✅ Запрос принят. Пришлите скриншот этой страницы в чат.'; }
+    else { $('status').className = 'bad'; $('status').textContent = 'Биржа ответила ошибкой. Пришлите скриншот этой страницы в чат.'; }
+  } catch (e) {
+    $('status').className = 'bad'; $('status').textContent = 'Ошибка: ' + (e.message || e);
+  }
+  $('sign').disabled = false;
+};
+
+if (!selfTestOk) { $('status').className = 'bad'; $('status').textContent = 'Самопроверка хеша не прошла — страница не будет подписывать.'; }
+</script>
+</body>
+</html>
