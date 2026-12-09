@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src https://api.perpetuals.polymarket.com; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
 <title>Polymarket Perps — регистрация билдера</title>
 <style>
   body { font-family: -apple-system, system-ui, sans-serif; background: #111827; color: #e5e7eb; margin: 0; padding: 20px; }
@@ -34,7 +35,10 @@
 
 <div class="card">
   <b>3. Имя билдера</b>
-  <input id="name" value="MetaScalp" maxlength="100">
+  <input id="name" value="MetaScalp" maxlength="100" readonly>
+  <p class="muted">В окне подписи кошелька поле <b>data</b> должно быть ровно:</p>
+  <pre id="expect"></pre>
+  <p class="muted">Домен: Polymarket, version 1, chainId 137, тип Op. Любое другое значение или любой другой запрос (транзакция, approve, permit, второй запрос) — отклоните.</p>
   <button id="sign" disabled>Подписать и зарегистрировать</button>
   <p id="status" class="muted"></p>
   <pre id="out" style="display:none"></pre>
@@ -193,6 +197,7 @@ $('sign').onclick = async () => {
   $('sign').disabled = false;
 };
 
+$('expect').textContent = hex(keccak256(mpack(['registerBuilder', [$('name').value.trim()]])));
 if (!selfTestOk) { $('status').className = 'bad'; $('status').textContent = 'Самопроверка хеша не прошла — страница не будет подписывать.'; }
 </script>
 </body>
